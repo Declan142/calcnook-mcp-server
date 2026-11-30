@@ -1270,7 +1270,7 @@ TOOLS: list[types.Tool] = [
                 "employer_contribution": {"type": "number", "description": "[traditional_401k] Computed employer match."},
                 "total_contribution": {"type": "number", "description": "[traditional_401k] Employee + employer contributions."},
                 "employee_limit": {"type": "number", "description": "[traditional_401k] Employee deferral cap (incl. catch-up if 50+)."},
-                "total_limit": {"type": "number", "description": "[traditional_401k] §415 total annual additions cap."},
+                "total_limit": {"type": "number", "description": "[traditional_401k] §415 annual additions cap (dollar limit, or pay if lower) plus catch-up."},
                 "is_employee_maxed": {"type": "boolean", "description": "[traditional_401k] True if employee hit the deferral cap."},
                 "is_total_maxed": {"type": "boolean", "description": "[traditional_401k] True if combined hit the §415 cap."},
                 "tax_savings_now": {"type": "number", "description": "[traditional_401k] Pre-tax part of the contribution * marginal_tax_rate."},
