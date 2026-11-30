@@ -1076,7 +1076,7 @@ TOOLS: list[types.Tool] = [
             "country='in': India new/old regime with 87A rebate + cess. "
             "Example queries: 'US tax on $85000 income married filing jointly', "
             "'UK income tax on £50000 salary', 'India income tax ₹12L new regime'. "
-            "Input notes: income is gross annual in local currency; do NOT pre-deduct standard deduction. "
+            "Input notes: us, uk and in take gross annual income (do NOT pre-deduct the standard deduction or allowance); ca and au take taxable income after deductions. "
             "Limitations: no historical years. CA computes federal only (no provincial). "
             "See also: calculate_us_retirement_account for tax-advantaged 401k / Roth IRA contribution analysis."
         ),
@@ -1091,7 +1091,7 @@ TOOLS: list[types.Tool] = [
                 "income": {
                     "type": "number",
                     "minimum": 0,
-                    "description": "Gross annual income in local currency.",
+                    "description": "Annual income in local currency: gross for us, uk and in; taxable income for ca and au.",
                 },
                 "filing_status": {
                     "type": "string",
@@ -1143,7 +1143,7 @@ TOOLS: list[types.Tool] = [
             "description": "Output keys vary by country. Common: gross_income, year, taxable_income, tax_owed (us/ca/in) or income_tax+take_home (uk/au).",
             "properties": {
                 "gross_income": {"type": "number", "description": "Echoed gross income."},
-                "year": {"type": "integer", "description": "Echoed tax year."},
+                "year": {"type": "integer", "description": "Tax year used. uk and au tax years are named by the year they end in, so 2026/27 is 2027."},
                 "filing_status": {"type": "string", "description": "[us] Echoed filing status."},
                 "taxable_income": {"type": "number", "description": "[us/ca/uk/in] Income after deductions/allowances."},
                 "tax_owed": {"type": "number", "description": "[us/ca/in] Final tax liability."},
