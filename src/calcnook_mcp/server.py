@@ -986,12 +986,12 @@ TOOLS: list[types.Tool] = [
     types.Tool(
         name="screen_halal_stock",
         description=(
-            "Screen a stock for Sharia compliance using AAOIFI standard financial ratios. "
-            "Checks: business sector (haram/halal), debt ratio, cash ratio, receivables ratio, haram revenue ratio. "
+            "Screen a stock against business-activity rules and financial ratio limits. "
+            "Default limits are 30% debt, 30% cash and 5% haram revenue (attributed to AAOIFI Shari'ah Standard 21, not checked against its text); receivables are reported and only tested when receivables_limit is given. "
             "Returns compliance verdict, failed checks, and purification ratio. "
-            "Example queries: 'is this tech stock halal?', 'AAOIFI screen for Apple with these financials'. "
+            "Example queries: 'is this tech stock halal?', 'Sharia ratio screen for Apple with these financials'. "
             "Input notes: all monetary fields share the same currency (caller's choice); ratios are computed against market_cap and total_revenue. "
-            "Limitations: AAOIFI thresholds only — does not apply DJIM, S&P Shariah, or MSCI Islamic alternative thresholds. "
+            "Limitations: a screen against the limits given, not a religious ruling; pass other limits to match an index. "
             "See also: calculate_zakat for the purification ratio applied to actual holdings."
         ),
         inputSchema={
@@ -1032,6 +1032,10 @@ TOOLS: list[types.Tool] = [
                     "default": 0.0,
                     "description": "Revenue from non-compliant activities.",
                 },
+                "debt_limit": {"type": "number", "minimum": 0, "default": 0.30, "description": "Maximum interest-bearing debt / market cap."},
+                "cash_limit": {"type": "number", "minimum": 0, "default": 0.30, "description": "Maximum cash and interest securities / market cap."},
+                "receivables_limit": {"type": "number", "minimum": 0, "description": "Maximum receivables / market cap. Omit for no test."},
+                "haram_revenue_limit": {"type": "number", "minimum": 0, "default": 0.05, "description": "Maximum haram revenue / total revenue."},
             },
             "required": ["sector", "market_cap", "debt_interest_bearing",
                          "cash_and_interest_securities", "receivables", "total_revenue"],
@@ -1064,16 +1068,16 @@ TOOLS: list[types.Tool] = [
     types.Tool(
         name="calculate_income_tax",
         description=(
-            "Calculate income tax for US, UK, Canada, Australia, or India (2026 / FY 2025-26). "
-            "country='us': federal tax with brackets by filing_status. "
-            "country='uk': income tax + National Insurance (2025/26). "
-            "country='ca': federal tax with Basic Personal Amount credit. "
-            "country='au': income tax + Medicare Levy + optional HECS-HELP. "
+            "Calculate income tax for US, UK, Canada, Australia, or India. "
+            "country='us': federal tax with brackets by filing_status, 2026 or 2027. "
+            "country='uk': income tax (including Scotland) + National Insurance, 2026/27. "
+            "country='ca': 2026 federal tax with Basic Personal Amount and Canada employment credits. "
+            "country='au': income tax less LITO + Medicare Levy + optional HECS-HELP, 2026-27; income is taxable income. "
             "country='in': India new/old regime with 87A rebate + cess. "
             "Example queries: 'US tax on $85000 income married filing jointly', "
             "'UK income tax on £50000 salary', 'India income tax ₹12L new regime'. "
             "Input notes: income is gross annual in local currency; do NOT pre-deduct standard deduction. "
-            "Limitations: 2026 tax year only — historical years not yet supported. CA computes federal only (no provincial). "
+            "Limitations: no historical years. CA computes federal only (no provincial). "
             "See also: calculate_us_retirement_account for tax-advantaged 401k / Roth IRA contribution analysis."
         ),
         inputSchema={
@@ -1109,10 +1113,27 @@ TOOLS: list[types.Tool] = [
                     "type": "string",
                     "description": "[ca] Province/territory code (e.g. 'ON'). Accepted but provincial tax not yet computed.",
                 },
+                "employment_income": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "[ca] Employment income included in income; applies the Canada employment amount credit.",
+                },
+                "region": {
+                    "type": "string",
+                    "enum": ["rest_of_uk", "scotland"],
+                    "default": "rest_of_uk",
+                    "description": "[uk] Income tax region.",
+                },
+                "employment": {
+                    "type": "string",
+                    "enum": ["employee", "self_employed"],
+                    "default": "employee",
+                    "description": "[uk] Class 1 (employee) or Class 4 (self_employed) National Insurance.",
+                },
                 "year": {
                     "type": "integer",
                     "default": 2026,
-                    "description": "Tax year. Only 2026 is supported across all countries.",
+                    "description": "Tax year. us: 2026 or 2027. uk and au: 2026 means 2026/27. ca and in: 2026.",
                 },
             },
             "required": ["country", "income"],
@@ -1127,8 +1148,12 @@ TOOLS: list[types.Tool] = [
                 "taxable_income": {"type": "number", "description": "[us/ca/uk/in] Income after deductions/allowances."},
                 "tax_owed": {"type": "number", "description": "[us/ca/in] Final tax liability."},
                 "income_tax": {"type": "number", "description": "[uk/au] Income tax component."},
-                "national_insurance": {"type": "number", "description": "[uk] NI Class 1 contribution."},
+                "national_insurance": {"type": "number", "description": "[uk] Class 1 or Class 4 National Insurance."},
                 "medicare_levy": {"type": "number", "description": "[au] Medicare Levy."},
+                "low_income_tax_offset": {"type": "number", "description": "[au] LITO used against income_tax; total_tax is after it."},
+                "canada_employment_credit": {"type": "number", "description": "[ca] Canada employment amount credit."},
+                "region": {"type": "string", "description": "[uk] Echoed region."},
+                "employment": {"type": "string", "description": "[uk] Echoed employment type."},
                 "hecs_repayment": {"type": "number", "description": "[au] HECS-HELP compulsory repayment (if has_hecs_debt)."},
                 "total_tax": {"type": "number", "description": "[uk/au] Sum of all taxes/levies."},
                 "take_home": {"type": "number", "description": "[uk/au] Net income after all taxes."},
@@ -1158,13 +1183,13 @@ TOOLS: list[types.Tool] = [
     types.Tool(
         name="calculate_us_retirement_account",
         description=(
-            "Analyse US retirement account contributions for 2026. "
+            "Analyse US retirement account contributions for 2026 or 2027. "
             "account_type='traditional_401k': employee deferral, employer match, §415 cap, tax savings. "
             "account_type='roth_ira': eligibility check and MAGI phase-out calculation. "
             "Example queries: 'how much do I save in taxes with 401k contribution', "
             "'am I eligible for Roth IRA at $155k income'. "
             "Input notes: employer_match_percent and employer_match_cap are decimals — 0.50 = 50%, 0.06 = 6% of salary. marginal_tax_rate also decimal. "
-            "Limitations: 2026 IRS limits only; no SEP-IRA, SIMPLE-IRA, 403(b), 457(b), or HSA modelling. "
+            "Limitations: 2026 and 2027 IRS limits only; no SEP-IRA, SIMPLE-IRA, 403(b), 457(b), or HSA modelling. "
             "See also: calculate_income_tax (country='us') for the full federal tax computation that the 401k deduction reduces."
         ),
         inputSchema={
@@ -1211,6 +1236,16 @@ TOOLS: list[types.Tool] = [
                     "default": 0.22,
                     "description": "[traditional_401k] Marginal federal rate for tax savings estimate.",
                 },
+                "prior_year_fica_wages": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "[traditional_401k] Last year's Social Security wages from this employer. Above the IRS threshold, catch-up must be Roth. Defaults to salary.",
+                },
+                "year": {
+                    "type": "integer",
+                    "default": 2026,
+                    "description": "Contribution year: 2026 or 2027.",
+                },
                 # roth_ira only
                 "magi": {
                     "type": "number",
@@ -1219,9 +1254,9 @@ TOOLS: list[types.Tool] = [
                 },
                 "filing_status": {
                     "type": "string",
-                    "enum": ["single", "married_jointly", "married_separately", "head_of_household"],
+                    "enum": ["single", "married_jointly", "married_separately", "head_of_household", "married_separately_apart"],
                     "default": "single",
-                    "description": "[roth_ira] Filing status for MAGI phase-out range.",
+                    "description": "[roth_ira] married_separately_apart: did not live with spouse at any time in the year. Filing status for MAGI phase-out range.",
                 },
             },
             "required": ["account_type", "contribution", "age"],
@@ -1234,15 +1269,18 @@ TOOLS: list[types.Tool] = [
                 "employee_contribution": {"type": "number", "description": "[traditional_401k] Employee deferral after capping at limit."},
                 "employer_contribution": {"type": "number", "description": "[traditional_401k] Computed employer match."},
                 "total_contribution": {"type": "number", "description": "[traditional_401k] Employee + employer contributions."},
-                "employee_limit": {"type": "number", "description": "[traditional_401k] 2026 employee deferral cap (incl. catch-up if 50+)."},
+                "employee_limit": {"type": "number", "description": "[traditional_401k] Employee deferral cap (incl. catch-up if 50+)."},
                 "total_limit": {"type": "number", "description": "[traditional_401k] §415 total annual additions cap."},
                 "is_employee_maxed": {"type": "boolean", "description": "[traditional_401k] True if employee hit the deferral cap."},
                 "is_total_maxed": {"type": "boolean", "description": "[traditional_401k] True if combined hit the §415 cap."},
-                "tax_savings_now": {"type": "number", "description": "[traditional_401k] employee_contribution * marginal_tax_rate."},
+                "tax_savings_now": {"type": "number", "description": "[traditional_401k] Pre-tax part of the contribution * marginal_tax_rate."},
                 "marginal_rate_used": {"type": "number", "description": "[traditional_401k] Echoed marginal tax rate."},
                 "requested_contribution": {"type": "number", "description": "[roth_ira] Echoed requested contribution."},
                 "effective_contribution": {"type": "number", "description": "[roth_ira] Allowed amount after MAGI phase-out."},
-                "contribution_limit": {"type": "number", "description": "[roth_ira] 2026 Roth IRA contribution cap (incl. catch-up if 50+)."},
+                "contribution_limit": {"type": "number", "description": "[roth_ira] Roth IRA contribution cap (incl. catch-up if 50+)."},
+                "reduced_limit": {"type": "number", "description": "[roth_ira] Limit after the phase-out, rounded as in IRS Publication 590-A."},
+                "roth_catch_up": {"type": "number", "description": "[traditional_401k] Catch-up that must be Roth."},
+                "year": {"type": "integer", "description": "Echoed contribution year."},
                 "phase_out_factor": {"type": "number", "description": "[roth_ira] Fraction allowed (1.0 = full, 0.0 = ineligible)."},
                 "magi": {"type": "number", "description": "[roth_ira] Echoed MAGI."},
                 "filing_status": {"type": "string", "description": "[roth_ira] Echoed filing status."},
@@ -1261,7 +1299,7 @@ TOOLS: list[types.Tool] = [
             "resignation factor applies. "
             "Example queries: 'UAE gratuity for 7 years service at AED 8000 basic salary', "
             "'Saudi EOSG if I resign after 6 years on SAR 5000 salary'. "
-            "Input notes: monthly_basic_salary EXCLUDES allowances (housing, transport, etc.); years_of_service accepts fractional years (5.5). "
+            "Input notes: for UAE, monthly_basic_salary excludes allowances. For Saudi Arabia the award is on the last wage, so put due allowances (housing, transport) in fixed_allowances. years_of_service accepts fractional years (5.5). "
             "Limitations: GCC private-sector only — government, free-zone, or public-sector EOSG rules not modelled. "
             "See also: calculate_vat for tax handling on the gratuity payout (typically VAT-exempt; verify with employer)."
         ),
@@ -1276,7 +1314,7 @@ TOOLS: list[types.Tool] = [
                 "monthly_basic_salary": {
                     "type": "number",
                     "minimum": 0,
-                    "description": "Monthly basic salary in local currency (AED for UAE, SAR for KSA). Excludes allowances.",
+                    "description": "Monthly basic salary in local currency (AED for UAE, SAR for KSA).",
                 },
                 "years_of_service": {
                     "type": "number",
@@ -1291,9 +1329,15 @@ TOOLS: list[types.Tool] = [
                 },
                 "end_reason": {
                     "type": "string",
-                    "enum": ["termination", "resignation"],
+                    "enum": ["termination", "resignation", "article_80", "article_87"],
                     "default": "termination",
-                    "description": "[sa] Reason for leaving — affects entitlement factor for resignation.",
+                    "description": "[sa] Reason for leaving. article_80: dismissal for cause, no award. article_87: force majeure, or a woman leaving within 6 months of marriage or 3 of birth, full award.",
+                },
+                "fixed_allowances": {
+                    "type": "number",
+                    "minimum": 0,
+                    "default": 0,
+                    "description": "[sa] Monthly due allowances that are part of the last wage, in SAR.",
                 },
             },
             "required": ["country", "monthly_basic_salary", "years_of_service"],
@@ -1313,6 +1357,8 @@ TOOLS: list[types.Tool] = [
                 "accrued_gratuity_full": {"type": "number", "description": "[sa] Full accrued amount before resignation factor."},
                 "entitlement_factor": {"type": "number", "description": "[sa] Resignation reduction factor (1.0 for termination)."},
                 "gratuity_sar": {"type": "number", "description": "[sa] Final gratuity payable in SAR."},
+                "fixed_allowances": {"type": "number", "description": "[sa] Echoed allowances."},
+                "monthly_wage": {"type": "number", "description": "[sa] Wage the award is based on."},
                 "formula_note": {"type": "string", "description": "[sa] Tag describing the formula applied."},
             },
             "required": ["monthly_basic_salary", "years_of_service"],
@@ -1365,12 +1411,12 @@ TOOLS: list[types.Tool] = [
     types.Tool(
         name="calculate_saudi_zakat_citizen",
         description=(
-            "Estimate ZATCA-collected Zakat for Saudi / GCC nationals (simplified 2.5% estimator). "
+            "Estimate ZATCA-collected Zakat for Saudi / GCC nationals (simplified estimator). "
             "Caller supplies the pre-computed zakat base. Returns zakat due with a disclaimer that "
             "actual ZATCA computation requires full financial statements. "
             "Example query: 'estimate Saudi corporate zakat on SAR 1M zakat base'. "
             "Input notes: zakat_base is the caller-computed adjusted equity figure per ZATCA — this tool does NOT derive it from raw balance-sheet items. "
-            "Limitations: 2.5% flat applied; does not model the deemed-base alternative or industry-specific ZATCA rules. "
+            "Rate: 2.5% for a Hijri year; pass fiscal_year_days (365 for a Gregorian year) for the Article 15 day-count rate. Limitations: does not model the deemed-base alternative or industry-specific ZATCA rules. "
             "See also: calculate_zakat for personal Zakat al-Mal computation from raw asset breakdown."
         ),
         inputSchema={
@@ -1381,6 +1427,11 @@ TOOLS: list[types.Tool] = [
                     "minimum": 0,
                     "description": "Caller-computed zakat-eligible base amount in SAR (adjusted equity per ZATCA).",
                 },
+                "fiscal_year_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Days in the fiscal year when it is not a Hijri year (365 for an ordinary Gregorian year).",
+                },
             },
             "required": ["zakat_base"],
         },
@@ -1388,8 +1439,8 @@ TOOLS: list[types.Tool] = [
             "type": "object",
             "properties": {
                 "zakat_base": {"type": "number", "description": "Echoed zakat base."},
-                "zakat_due": {"type": "number", "description": "2.5% of zakat_base."},
-                "rate": {"type": "number", "description": "Applied rate (0.025)."},
+                "zakat_due": {"type": "number", "description": "zakat_base * rate."},
+                "rate": {"type": "number", "description": "Applied rate (0.025 for a Hijri year)."},
                 "disclaimer": {"type": "string", "description": "Required disclaimer about real ZATCA computation."},
             },
             "required": ["zakat_base", "zakat_due", "rate", "disclaimer"],

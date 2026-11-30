@@ -101,7 +101,12 @@ def tool_hajj_savings(arguments: dict[str, Any]) -> dict[str, Any]:
 
 
 def tool_screen_halal_stock(arguments: dict[str, Any]) -> dict[str, Any]:
-    """Screen a stock for Sharia compliance per AAOIFI standard ratios."""
+    """Screen a stock against sector rules and ratio limits."""
+    limits = {
+        name: float(arguments[name])
+        for name in ("debt_limit", "cash_limit", "receivables_limit", "haram_revenue_limit")
+        if arguments.get(name) is not None
+    }
     result = halal_screen.screen(
         sector=str(arguments["sector"]),
         market_cap=float(arguments["market_cap"]),
@@ -110,5 +115,6 @@ def tool_screen_halal_stock(arguments: dict[str, Any]) -> dict[str, Any]:
         receivables=float(arguments["receivables"]),
         total_revenue=float(arguments["total_revenue"]),
         haram_revenue=float(arguments.get("haram_revenue", 0.0)),
+        **limits,
     )
     return result.to_dict()

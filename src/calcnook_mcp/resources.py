@@ -35,7 +35,15 @@ from calcnook.countries.ca.income_tax import (
     _FEDERAL_BRACKETS as _CA_BRACKETS,
     BASIC_PERSONAL_AMOUNT as _CA_BPA,
     BASIC_PERSONAL_CREDIT_RATE as _CA_BPA_RATE,
+    CANADA_EMPLOYMENT_AMOUNT_MAX as _CA_EMPLOYMENT_AMOUNT,
 )
+from calcnook.core.islamic.halal_screen import (
+    _CASH_THRESHOLD,
+    _DEBT_THRESHOLD,
+    _HARAM_REVENUE_THRESHOLD,
+    _RECEIVABLES_THRESHOLD,
+)
+from calcnook.core.islamic.zakat import GOLD_NISAB_GRAMS, SILVER_NISAB_GRAMS
 from calcnook.countries.au.income_tax import (
     _BRACKETS as _AU_BRACKETS,
     MEDICARE_RATE as _AU_MEDICARE_RATE,
@@ -76,8 +84,8 @@ RESOURCES: list[types.Resource] = [
         uri="calcnook://nisab/current",
         name="Current Nisab Thresholds",
         description=(
-            "Static gold (87.48g AAOIFI) and silver (612.36g AAOIFI) nisab thresholds for "
-            "Zakat al-Mal, with default per-gram prices. Live spot data integration pending."
+            "Gold (85 g) and silver (595 g) nisab weights used by calculate_zakat. No price is "
+            "included: use calculate_zakat for live prices or pass current ones."
         ),
         mimeType="application/json",
     ),
@@ -93,10 +101,10 @@ RESOURCES: list[types.Resource] = [
     ),
     types.Resource(
         uri="calcnook://aaoifi-thresholds",
-        name="AAOIFI Sharia-Screening Ratio Caps",
+        name="Sharia-Screening Default Ratio Limits",
         description=(
-            "AAOIFI standard ratio caps for Sharia stock screening: max debt %, max cash %, "
-            "max receivables %, max haram revenue %."
+            "Default limits used by screen_halal_stock: max debt %, max cash %, max haram "
+            "revenue %. Attributed to AAOIFI Shari'ah Standard 21, not checked against its text."
         ),
         mimeType="application/json",
     ),
@@ -158,7 +166,7 @@ def _tax_brackets_payload(country: str, year: int) -> dict[str, Any]:
             "country": "us",
             "year": year,
             "currency": "USD",
-            "source": "IRS Rev. Proc. 2025 (projected 2026)",
+            "source": "IRS Rev. Proc. 2025-32 (tax year 2026)",
             "filing_status_brackets": {
                 fs: _brackets_to_json(b) for fs, b in _US_BRACKETS.items()
             },
@@ -169,7 +177,8 @@ def _tax_brackets_payload(country: str, year: int) -> dict[str, Any]:
             "country": "uk",
             "year": year,
             "currency": "GBP",
-            "source": "HMRC 2025/26",
+            "tax_year": "2026/27",
+            "source": "gov.uk rates and thresholds for employers 2026 to 2027",
             "personal_allowance": _UK_PERSONAL_ALLOWANCE,
             "income_tax_bands": [
                 {
@@ -201,10 +210,11 @@ def _tax_brackets_payload(country: str, year: int) -> dict[str, Any]:
             "country": "ca",
             "year": year,
             "currency": "CAD",
-            "source": "CRA T4012 (projected 2026)",
+            "source": "CRA current year tax rates and income brackets (2026)",
             "federal_brackets": _brackets_to_json(_CA_BRACKETS),
             "basic_personal_amount": _CA_BPA,
             "basic_personal_credit_rate": _CA_BPA_RATE,
+            "canada_employment_amount_max": _CA_EMPLOYMENT_AMOUNT,
             "provincial_tax": "not_implemented",
         }
     if country == "au":
@@ -212,7 +222,8 @@ def _tax_brackets_payload(country: str, year: int) -> dict[str, Any]:
             "country": "au",
             "year": year,
             "currency": "AUD",
-            "source": "ATO 2025-26",
+            "tax_year": "2026-27",
+            "source": "Income Tax Rates Act 1986 and Medicare Levy Act 1986 (legislation.gov.au)",
             "income_tax_brackets": _au_brackets_to_json(_AU_BRACKETS),
             "medicare_levy": {
                 "rate": _AU_MEDICARE_RATE,
@@ -242,30 +253,15 @@ def _tax_brackets_payload(country: str, year: int) -> dict[str, Any]:
 
 
 def _nisab_payload() -> dict[str, Any]:
-    gold_grams = 87.48
-    silver_grams = 612.36
-    gold_price_per_gram = 75.0
-    silver_price_per_gram = 0.90
     return {
-        "source": "AAOIFI standard nisab weights; default per-gram prices are placeholders",
+        "source": "weights used by calcnook.core.islamic.zakat",
         "live_data": False,
-        "gold": {
-            "nisab_grams": gold_grams,
-            "default_price_per_gram_usd": gold_price_per_gram,
-            "implied_threshold_usd": round(gold_grams * gold_price_per_gram, 2),
-        },
-        "silver": {
-            "nisab_grams": silver_grams,
-            "default_price_per_gram_usd": silver_price_per_gram,
-            "implied_threshold_usd": round(silver_grams * silver_price_per_gram, 2),
-        },
-        "recommendation": (
-            "silver basis is lower and more inclusive — preferred unless following a school "
-            "that mandates gold basis"
-        ),
+        "gold": {"nisab_grams": GOLD_NISAB_GRAMS},
+        "silver": {"nisab_grams": SILVER_NISAB_GRAMS},
         "note": (
-            "Replace default per-gram prices with current spot prices when computing zakat. "
-            "Live spot integration is on the roadmap."
+            "Multiply by today's price per gram in the user's currency. calculate_zakat "
+            "fetches live prices when none are supplied. Some schools use other weights, "
+            "and the silver basis gives the lower threshold."
         ),
     }
 
@@ -301,21 +297,23 @@ def _discom_payload(discom: str) -> dict[str, Any]:
 
 def _aaoifi_payload() -> dict[str, Any]:
     return {
-        "source": "AAOIFI Sharia Standard No. 21 (Financial Papers — Shares & Bonds)",
-        "ratios": {
-            "debt_max_pct": 33,
-            "cash_max_pct": 33,
-            "receivables_max_pct": 49,
-            "haram_max_pct": 5,
-        },
-        "denominator": (
-            "ratios are computed against trailing-12-month average market capitalisation "
-            "(or total assets per some interpretations)"
+        "source": (
+            "default limits of screen_halal_stock, attributed to AAOIFI Shari'ah "
+            "Standard 21; its text was not available to check"
         ),
+        "ratios": {
+            "debt_max_pct": round(_DEBT_THRESHOLD * 100, 2),
+            "cash_max_pct": round(_CASH_THRESHOLD * 100, 2),
+            "receivables_max_pct": (
+                None if _RECEIVABLES_THRESHOLD is None else round(_RECEIVABLES_THRESHOLD * 100, 2)
+            ),
+            "haram_max_pct": round(_HARAM_REVENUE_THRESHOLD * 100, 2),
+        },
+        "denominator": "market_cap for debt, cash and receivables; total_revenue for haram revenue",
         "purification_required_when": "haram_revenue_pct > 0",
         "note": (
-            "These caps are AAOIFI-standard; some indices (Dow Jones Islamic, S&P Sharia) "
-            "use slightly different thresholds"
+            "Index providers use other limits, denominators and receivables tests; pass "
+            "debt_limit, cash_limit, receivables_limit or haram_revenue_limit to match them."
         ),
     }
 

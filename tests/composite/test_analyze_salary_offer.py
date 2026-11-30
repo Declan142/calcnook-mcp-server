@@ -45,8 +45,8 @@ def test_us_single_80k_age_28() -> None:
         "filing_status": "single",
     })
     assert result["currency"] == "USD"
-    assert result["total_tax"] == pytest.approx(9214.0, rel=1e-3)
-    assert result["retirement_contribution_max"] == 24_000.0
+    assert result["total_tax"] == pytest.approx(8770.0)  # 5,800 + 22% of (63,900 - 50,400)
+    assert result["retirement_contribution_max"] == 24_500.0  # IRS Notice 2025-67
     assert result["savings_room_monthly"] is None
     assert result["display"]["gross"] == "$80,000.00"
     assert result["marginal_bracket_estimate_pct"] == pytest.approx(22.0)

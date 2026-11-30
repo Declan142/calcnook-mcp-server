@@ -26,10 +26,8 @@ _COUNTRY_CURRENCY: dict[str, str] = {
     "in": "INR",
 }
 
-# 2026 statutory caps used by the salary-offer composite.
-# US: §402(g) elective deferral limit (under-50 / 50+).
-_US_401K_LIMIT_UNDER_50 = 24_000.0
-_US_401K_LIMIT_50_PLUS = 32_000.0
+# Statutory caps used by the salary-offer composite. The US 401(k) limit comes
+# from the engine, which applies the age catch-up.
 # India: 12% of basic up to the EPF wage ceiling. We approximate basic = 50% of CTC
 # and then cap at the ₹2.5 L/yr tax-free EPF contribution ceiling (Finance Act 2021).
 _IN_EPF_RATE = 0.12
@@ -100,7 +98,7 @@ def tool_analyze_salary_offer(arguments: dict[str, Any]) -> dict[str, Any]:
             if higher_band is None:
                 marginal_rate = 0.0
         elif country == "ca":
-            tax_res = ca_tax.calculate(income=salary)
+            tax_res = ca_tax.calculate(income=salary, employment_income=salary)
             total_tax = tax_res.tax_owed
             marginal_rate = tax_res.marginal_rate
         elif country == "au":
@@ -123,9 +121,8 @@ def tool_analyze_salary_offer(arguments: dict[str, Any]) -> dict[str, Any]:
     retirement_max: float | None = None
     if country == "us":
         try:
-            limit = _US_401K_LIMIT_50_PLUS if age >= 50 else _US_401K_LIMIT_UNDER_50
             res = us_retirement.traditional_401k(
-                contribution=limit,
+                contribution=salary,
                 salary=salary,
                 employer_match_percent=0.0,
                 employer_match_cap=0.06,
@@ -184,7 +181,7 @@ def tool_analyze_salary_offer(arguments: dict[str, Any]) -> dict[str, Any]:
         if marginal_rate >= 0.29:
             actions.append("Consider an FHSA (First Home Savings Account) for combined RRSP+TFSA-style benefits.")
     elif country == "au":
-        actions.append("Maximise concessional super contributions ($30K cap FY 2025-26) to reduce taxable income.")
+        actions.append("Consider concessional super contributions, up to the annual cap, to reduce taxable income.")
         if salary > 135_000:
             actions.append("You are in the 37% bracket — salary-sacrifice into super to lower marginal tax.")
         actions.append("Build a 3-6 month emergency fund in a high-interest savings account.")

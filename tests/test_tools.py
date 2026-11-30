@@ -226,7 +226,7 @@ def test_screen_halal_stock_non_compliant() -> None:
     result = tool_screen_halal_stock({
         "sector": "banking",
         "market_cap": 1_000_000,
-        "debt_interest_bearing": 400_000,  # debt ratio > 33%
+        "debt_interest_bearing": 400_000,  # debt ratio > 30%
         "cash_and_interest_securities": 50_000,
         "receivables": 200_000,
         "total_revenue": 500_000,
@@ -242,7 +242,7 @@ def test_screen_halal_stock_non_compliant() -> None:
 
 def test_income_tax_us() -> None:
     result = tool_income_tax({"country": "us", "income": 60_000, "filing_status": "single"})
-    assert result["tax_owed"] == pytest.approx(5161.5, rel=1e-3)
+    assert result["tax_owed"] == pytest.approx(5020.0)  # Rev. Proc. 2025-32
     assert "effective_rate" in result
 
 
@@ -255,12 +255,13 @@ def test_income_tax_uk() -> None:
 
 def test_income_tax_ca() -> None:
     result = tool_income_tax({"country": "ca", "income": 100_000})
-    assert result["tax_owed"] == pytest.approx(14869.32, rel=1e-3)
+    assert result["tax_owed"] == pytest.approx(14392.73, abs=0.01)  # CRA 2026 brackets
 
 
 def test_income_tax_au() -> None:
     result = tool_income_tax({"country": "au", "income": 80_000})
-    assert result["income_tax"] == pytest.approx(14788.0, rel=1e-3)
+    assert result["income_tax"] == pytest.approx(14520.0)  # Act 28 of 2025, 2026-27
+    assert result["year"] == 2027
     assert "medicare_levy" in result
 
 
@@ -291,12 +292,42 @@ def test_us_retirement_401k() -> None:
 def test_us_retirement_roth_ira() -> None:
     result = tool_us_retirement_account({
         "account_type": "roth_ira",
-        "contribution": 7_000,
+        "contribution": 7_500,
         "age": 30,
-        "magi": 157_500,
+        "magi": 160_500,
         "filing_status": "single",
     })
     assert result["phase_out_factor"] == pytest.approx(0.5, rel=1e-3)
+    assert result["effective_contribution"] == 3750.0
+
+
+def test_roth_phase_out_reduces_the_limit_only() -> None:
+    result = tool_us_retirement_account({
+        "account_type": "roth_ira", "contribution": 3_000, "age": 30, "magi": 160_500,
+    })
+    assert result["effective_contribution"] == 3000.0
+
+
+def test_income_tax_uk_scotland_and_self_employed() -> None:
+    assert tool_income_tax({"country": "uk", "income": 50_000, "region": "scotland"})[
+        "income_tax"
+    ] == pytest.approx(8982.05)
+    assert tool_income_tax({"country": "uk", "income": 50_000, "employment": "self_employed"})[
+        "national_insurance"
+    ] == pytest.approx(2245.80)
+
+
+def test_income_tax_us_2027() -> None:
+    result = tool_income_tax({"country": "us", "income": 75_000, "year": 2027})
+    assert result["tax_owed"] == pytest.approx(7389.50)
+
+
+def test_eosg_saudi_counts_allowances() -> None:
+    result = tool_eosg({
+        "country": "sa", "monthly_basic_salary": 10_000, "fixed_allowances": 3_500,
+        "years_of_service": 6, "end_reason": "termination",
+    })
+    assert result["gratuity_sar"] == pytest.approx(47_250.0)
 
 
 def test_eosg_uae() -> None:

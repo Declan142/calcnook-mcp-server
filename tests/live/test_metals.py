@@ -66,9 +66,9 @@ def test_full_failure_returns_fallback_constants(monkeypatch: pytest.MonkeyPatch
     silver = live_metals.get_silver_price_per_gram("USD")
 
     assert gold["source"] == "fallback"
-    assert gold["price_per_gram"] == pytest.approx(75.0)
+    assert gold["price_per_gram"] == pytest.approx(117.72)
     assert silver["source"] == "fallback"
-    assert silver["price_per_gram"] == pytest.approx(0.90)
+    assert silver["price_per_gram"] == pytest.approx(1.393)
 
 
 def test_currency_conversion_uses_fx(monkeypatch: pytest.MonkeyPatch) -> None:

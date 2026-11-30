@@ -18,7 +18,9 @@ SILVER_API_URL = "https://api.gold-api.com/price/XAG"
 
 CACHE_KEY = "metals:usd_per_gram"
 
-_FALLBACK_USD_PER_GRAM: dict[str, float] = {"gold": 75.0, "silver": 0.90}
+# Used only when both live sources fail, and reported as source="fallback".
+# gold-api.com spot of 30 Nov 2026: XAU 3,661.47 and XAG 43.34 USD per troy oz.
+_FALLBACK_USD_PER_GRAM: dict[str, float] = {"gold": 117.72, "silver": 1.393}
 
 
 def _from_metals_live() -> dict[str, float] | None:

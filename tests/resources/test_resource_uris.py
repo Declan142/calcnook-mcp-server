@@ -91,7 +91,7 @@ def test_us_tax_brackets_have_all_filing_statuses() -> None:
         first = fs[status][0]
         assert "upto" in first and "rate" in first
     assert "standard_deduction" in payload
-    assert payload["standard_deduction"]["single"] == 15000
+    assert payload["standard_deduction"]["single"] == 16100
 
 
 def test_india_tax_brackets_shape() -> None:
@@ -123,8 +123,8 @@ def test_au_tax_brackets_shape() -> None:
 
 def test_ca_tax_brackets_shape() -> None:
     payload = _read_sync("calcnook://tax-brackets/ca/2026")
-    assert payload["basic_personal_amount"] == 16500.0
-    assert payload["basic_personal_credit_rate"] == 0.15
+    assert payload["basic_personal_amount"] == 16452.0
+    assert payload["basic_personal_credit_rate"] == 0.14
 
 
 def test_unsupported_country_raises() -> None:
@@ -151,12 +151,11 @@ def test_nisab_current_shape() -> None:
     payload = _read_sync("calcnook://nisab/current")
     assert "gold" in payload
     assert "silver" in payload
-    assert payload["gold"]["nisab_grams"] == 87.48
-    assert payload["silver"]["nisab_grams"] == 612.36
-    assert payload["gold"]["default_price_per_gram_usd"] == 75.0
-    assert payload["silver"]["default_price_per_gram_usd"] == 0.90
-    assert "implied_threshold_usd" in payload["gold"]
-    assert "implied_threshold_usd" in payload["silver"]
+    assert payload["gold"]["nisab_grams"] == 85.0
+    assert payload["silver"]["nisab_grams"] == 595.0
+    # No price: a static one goes stale and gives a wrong threshold
+    assert set(payload["gold"]) == {"nisab_grams"}
+    assert set(payload["silver"]) == {"nisab_grams"}
     assert payload["live_data"] is False
 
 
@@ -203,9 +202,9 @@ def test_bescom_first_slab_matches_engine() -> None:
 def test_aaoifi_thresholds_shape() -> None:
     payload = _read_sync("calcnook://aaoifi-thresholds")
     ratios = payload["ratios"]
-    assert ratios["debt_max_pct"] == 33
-    assert ratios["cash_max_pct"] == 33
-    assert ratios["receivables_max_pct"] == 49
+    assert ratios["debt_max_pct"] == 30
+    assert ratios["cash_max_pct"] == 30
+    assert ratios["receivables_max_pct"] is None
     assert ratios["haram_max_pct"] == 5
 
 
@@ -235,4 +234,4 @@ def test_accepts_anyurl_input() -> None:
     contents = asyncio.run(read_resource(AnyUrl("calcnook://aaoifi-thresholds")))
     assert len(contents) == 1
     payload = json.loads(contents[0].content)
-    assert payload["ratios"]["debt_max_pct"] == 33
+    assert payload["ratios"]["debt_max_pct"] == 30
